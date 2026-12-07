@@ -28,6 +28,7 @@ export default function App() {
   const [phone, setPhone] = useState("")
   const [errors, setErrors] = useState({})
   const [receipt, setReceipt] = useState(null)
+  const [sending, setSending] = useState(false)
 
   const body = bodies.find((item) => item.id === bodyId) ?? bodies[0]
   const lines = services
@@ -63,8 +64,9 @@ export default function App() {
     document.getElementById("calculator")?.scrollIntoView({ behavior: "smooth" })
   }
 
-  function submitBooking(event) {
+  async function submitBooking(event) {
     event.preventDefault()
+    if (sending) return
     const nextErrors = {}
     if (!/^[\p{L}\s'-]{2,}$/u.test(name.trim())) {
       nextErrors.name = "Введите имя — хотя бы 2 буквы"
@@ -78,16 +80,39 @@ export default function App() {
     setErrors(nextErrors)
     if (Object.keys(nextErrors).length > 0) return
 
-    setReceipt({
-      name: name.trim(),
-      phone: phone.trim(),
-      bodyTitle: body.title,
-      lines: lines.map((line) => ({ title: line.title, amount: line.amount })),
-      total,
-    })
-    setName("")
-    setPhone("")
-    setErrors({})
+    setSending(true)
+    try {
+      const response = await fetch("/api/booking", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          name: name.trim(),
+          phone: phone.trim(),
+          bodyId: body.id,
+          services: lines.map((line) => line.id),
+        }),
+      })
+      const data = await response.json().catch(() => null)
+      if (!response.ok || !data?.ok) {
+        throw new Error(data?.error || "Не удалось отправить заявку")
+      }
+      setReceipt({
+        name: data.name,
+        phone: data.phone,
+        bodyTitle: data.bodyTitle,
+        lines: data.lines,
+        total: data.total,
+      })
+      setName("")
+      setPhone("")
+      setErrors({})
+    } catch (error) {
+      setErrors({
+        submit: `${error instanceof Error ? error.message : "Не удалось отправить заявку"}. Попробуйте ещё раз или позвоните нам.`,
+      })
+    } finally {
+      setSending(false)
+    }
   }
 
   return (
@@ -115,6 +140,7 @@ export default function App() {
           total={total}
           bodyTitle={body.title}
           errors={errors}
+          sending={sending}
           onSubmit={submitBooking}
         />
       </main>
@@ -489,7 +515,7 @@ function Why() {
   )
 }
 
-function Booking({ name, phone, onName, onPhone, lines, total, bodyTitle, errors, onSubmit }) {
+function Booking({ name, phone, onName, onPhone, lines, total, bodyTitle, errors, sending, onSubmit }) {
   const nameId = useId()
   const phoneId = useId()
 
@@ -574,10 +600,23 @@ function Booking({ name, phone, onName, onPhone, lines, total, bodyTitle, errors
           </div>
           <button
             type="submit"
-            className="mt-5 w-full rounded-full bg-accent py-3.5 text-base font-semibold text-ink transition hover:bg-orange-400"
+            disabled={sending}
+            aria-busy={sending}
+            className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-full bg-accent py-3.5 text-base font-semibold text-ink transition hover:bg-orange-400 disabled:cursor-wait disabled:opacity-70"
           >
-            Отправить заявку
+            {sending && (
+              <span
+                className="h-4 w-4 animate-spin rounded-full border-2 border-ink/30 border-t-ink"
+                aria-hidden="true"
+              />
+            )}
+            {sending ? "Отправляем…" : "Отправить заявку"}
           </button>
+          {errors.submit && (
+            <p role="alert" className="mt-3 text-center text-sm text-accent">
+              {errors.submit}
+            </p>
+          )}
         </form>
       </div>
     </section>
